@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Interactive dashboard for the Iris flower classification pipeline powered by K-Nearest Neighbors.">
+  <title>Iris ML Dashboard</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<div class="app-wrapper" id="app">
+
+  <!-- ====== Header ====== -->
+  <header class="header">
+    <div class="header__badge"><span class="dot"></span> ML Pipeline Active</div>
+    <h1>Iris Classification Dashboard</h1>
+    <p>Interactive KNN pipeline &mdash; tune, train, evaluate &amp; predict in real-time</p>
+  </header>
+
+  <!-- ====== Controls ====== -->
+  <section class="card animate-in" style="margin-bottom:var(--space-xl)">
+    <div class="card__title"><span class="icon">&#9881;</span> Pipeline Controls</div>
+    <div class="controls">
+      <div class="control-group">
+        <label for="slider-k">Default K-Neighbors</label>
+        <div style="display:flex;align-items:center;gap:var(--space-sm)">
+          <input type="range" id="slider-k" min="1" max="25" value="5">
+          <span class="control-value" id="val-k">5</span>
+        </div>
+      </div>
+      <div class="control-group">
+        <label for="slider-test">Test Split (%)</label>
+        <div style="display:flex;align-items:center;gap:var(--space-sm)">
+          <input type="range" id="slider-test" min="10" max="40" value="20" step="5">
+          <span class="control-value" id="val-test">20%</span>
+        </div>
+      </div>
+      <div class="control-group">
+        <label>&nbsp;</label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:.82rem;text-transform:none;letter-spacing:0">
+          <input type="checkbox" id="chk-optimize" checked>
+          Auto-optimize K via CV
+        </label>
+      </div>
+      <div class="control-group">
+        <label>&nbsp;</label>
+        <button class="btn-run" id="btn-run" onclick="runPipeline()">
+          <span class="spinner"></span>
+          <span class="btn-text">&#9654; Run Pipeline</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ====== Results (hidden until first run) ====== -->
+  <div id="results-container" style="display:none">
+
+    <!-- Info pills -->
+    <div class="info-row" id="info-pills"></div>
+
+    <!-- ====== Metric Cards ====== -->
+    <section class="grid-metrics" id="metrics-grid"></section>
+
+    <!-- ====== Main panels ====== -->
+    <section class="grid-two">
+      <!-- Confusion Matrix -->
+      <div class="card animate-in">
+        <div class="card__title"><span class="icon">&#9638;</span> Confusion Matrix</div>
+        <div class="cm-grid" id="cm-grid"></div>
+      </div>
+      <!-- K-value CV -->
+      <div class="card animate-in">
+        <div class="card__title"><span class="icon">&#9776;</span> K-Value Cross-Validation</div>
+        <div class="cv-chart" id="cv-chart"></div>
+      </div>
+    </section>
+
+    <!-- ====== Bottom panels ====== -->
+    <section class="grid-bottom" style="margin-top:var(--space-xl)">
+      <!-- Per-class metrics -->
+      <div class="card animate-in">
+        <div class="card__title"><span class="icon">&#9733;</span> Per-Class Breakdown</div>
+        <table class="class-table" id="class-table">
+          <thead>
+            <tr>
+              <th>Class</th><th>Precision</th><th>Recall</th><th>F1</th><th>Support</th>
+            </tr>
+          </thead>
+          <tbody id="class-tbody"></tbody>
+        </table>
+      </div>
+
+      <!-- Prediction -->
+      <div class="card animate-in">
+        <div class="card__title"><span class="icon">&#10024;</span> Live Prediction</div>
+        <form class="predict-form" id="predict-form" onsubmit="predict(event)">
+          <div class="input-group">
+            <label for="inp-sl">Sepal Length (cm)</label>
+            <input type="number" id="inp-sl" step="0.1" value="5.1" min="0" required>
+          </div>
+          <div class="input-group">
+            <label for="inp-sw">Sepal Width (cm)</label>
+            <input type="number" id="inp-sw" step="0.1" value="3.5" min="0" required>
+          </div>
+          <div class="input-group">
+            <label for="inp-pl">Petal Length (cm)</label>
+            <input type="number" id="inp-pl" step="0.1" value="1.4" min="0" required>
+          </div>
+          <div class="input-group">
+            <label for="inp-pw">Petal Width (cm)</label>
+            <input type="number" id="inp-pw" step="0.1" value="0.2" min="0" required>
+          </div>
+          <button type="submit" class="btn-predict" id="btn-predict">Classify Flower</button>
+        </form>
+        <div class="predict-result hidden" id="predict-result"></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+/* ================================================================
+   Iris Dashboard — Frontend Logic
+   ================================================================ */
+
+// DOM refs
+const $k       = document.getElementById('slider-k');
+const $test    = document.getElementById('slider-test');
+const $valK    = document.getElementById('val-k');
+const $valTest = document.getElementById('val-test');
+const $btnRun  = document.getElementById('btn-run');
+const $results = document.getElementById('results-container');
+
+// Slider live readouts
+$k.addEventListener('input', () => $valK.textContent = $k.value);
+$test.addEventListener('input', () => $valTest.textContent = $test.value + '%');
+
+/* -------- Run Pipeline -------- */
+async function runPipeline() {
+  $btnRun.classList.add('loading');
+  try {
+    const res = await fetch('/api/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        n_neighbors: parseInt($k.value),
+        test_size:   parseInt($test.value) / 100,
+        optimize:    document.getElementById('chk-optimize').checked,
+      }),
+    });
+    const data = await res.json();
+    if (data.status === 'ok') renderDashboard(data);
+    else alert('Error: ' + data.message);
+  } catch (e) {
+    alert('Network error: ' + e.message);
+  } finally {
+    $btnRun.classList.remove('loading');
+  }
+}
+
+/* -------- Render everything -------- */
+function renderDashboard(d) {
+  $results.style.display = 'block';
+  renderInfoPills(d);
+  renderMetrics(d);
+  renderConfusionMatrix(d);
+  renderCvChart(d);
+  renderClassTable(d);
+  // reset prediction
+  document.getElementById('predict-result').classList.add('hidden');
+}
+
+/* -- Info pills -- */
+function renderInfoPills(d) {
+  document.getElementById('info-pills').innerHTML = `
+    <span class="info-pill">Algorithm <strong>KNN</strong></span>
+    <span class="info-pill">K = <strong>${d.k_used}</strong></span>
+    <span class="info-pill">Train <strong>${d.train_size}</strong></span>
+    <span class="info-pill">Test <strong>${d.test_count}</strong></span>
+    <span class="info-pill">Split <strong>${Math.round(d.test_size * 100)}%</strong></span>
+  `;
+}
+
+/* -- Metric Cards -- */
+function renderMetrics(d) {
+  const metrics = [
+    { key: 'accuracy',  label: 'Accuracy',  value: d.accuracy },
+    { key: 'precision', label: 'Precision (Macro)', value: d.precision },
+    { key: 'recall',    label: 'Recall (Macro)',    value: d.recall },
+    { key: 'f1',        label: 'F1 Score (Macro)',  value: d.f1 },
+  ];
+  document.getElementById('metrics-grid').innerHTML = metrics.map((m, i) => `
+    <div class="card metric-card animate-in" data-metric="${m.key}" style="animation-delay:${i * .07}s">
+      <div class="metric-value">${(m.value * 100).toFixed(1)}%</div>
+      <div class="metric-label">${m.label}</div>
+      <div class="metric-bar">
+        <div class="metric-bar-fill" style="width:${m.value * 100}%"></div>
+      </div>
+    </div>
+  `).join('');
+}
+
+/* -- Confusion Matrix -- */
+function renderConfusionMatrix(d) {
+  const names = d.target_names;
+  const cm = d.confusion_matrix;
+  const maxVal = Math.max(...cm.flat());
+  let html = '<div class="cm-header"></div>'; // top-left empty
+  names.forEach(n => html += `<div class="cm-header">${n}</div>`);
+  cm.forEach((row, i) => {
+    html += `<div class="cm-row-label">${names[i]}</div>`;
+    row.forEach((val, j) => {
+      const intensity = maxVal ? val / maxVal : 0;
+      const isCorrect = i === j;
+      const bg = isCorrect
+        ? `rgba(52, 211, 153, ${.12 + intensity * .55})`
+        : `rgba(248, 113, 113, ${.08 + intensity * .5})`;
+      const color = isCorrect ? '#34d399' : (val > 0 ? '#f87171' : 'var(--text-muted)');
+      html += `<div class="cm-cell" style="background:${bg};color:${color}">${val}</div>`;
+    });
+  });
+  document.getElementById('cm-grid').innerHTML = html;
+}
+
+/* -- CV Chart -- */
+function renderCvChart(d) {
+  const scores = d.k_cv_scores;
+  const container = document.getElementById('cv-chart');
+  if (!scores || Object.keys(scores).length === 0) {
+    container.innerHTML = '<div style="color:var(--text-muted);font-size:.85rem;margin:auto">CV optimisation disabled</div>';
+    return;
+  }
+  const vals = Object.values(scores);
+  const minVal = Math.min(...vals);
+  const maxVal = Math.max(...vals);
+  const range = maxVal - minVal || 1;
+  const bestK = d.k_used;
+
+  container.innerHTML = Object.entries(scores).map(([k, v]) => {
+    const pct = ((v - minVal) / range) * 80 + 20; // 20-100% height range
+    const isBest = parseInt(k) === bestK;
+    return `
+      <div class="cv-bar-wrapper">
+        <div class="cv-tooltip">K=${k}: ${(v * 100).toFixed(1)}%</div>
+        <div class="cv-bar ${isBest ? 'best' : ''}" style="height:${pct}%"></div>
+        <span class="cv-bar-label">${k}</span>
+      </div>
+    `;
+  }).join('');
+}
+
+/* -- Per-class table -- */
+function renderClassTable(d) {
+  document.getElementById('class-tbody').innerHTML = d.per_class.map(c => `
+    <tr>
+      <td><span class="class-badge ${c.name}">${c.name}</span></td>
+      <td>${(c.precision * 100).toFixed(1)}%</td>
+      <td>${(c.recall * 100).toFixed(1)}%</td>
+      <td>${(c.f1 * 100).toFixed(1)}%</td>
+      <td>${c.support}</td>
+    </tr>
+  `).join('');
+}
+
+/* -------- Predict -------- */
+async function predict(e) {
+  e.preventDefault();
+  const $res = document.getElementById('predict-result');
+  try {
+    const res = await fetch('/api/predict', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sepal_length: parseFloat(document.getElementById('inp-sl').value),
+        sepal_width:  parseFloat(document.getElementById('inp-sw').value),
+        petal_length: parseFloat(document.getElementById('inp-pl').value),
+        petal_width:  parseFloat(document.getElementById('inp-pw').value),
+      }),
+    });
+    const data = await res.json();
+    if (data.status === 'ok') {
+      const colorMap = { setosa: '#34d399', versicolor: '#a78bfa', virginica: '#fbbf24' };
+      const predColor = colorMap[data.predicted_class] || '#fff';
+      $res.innerHTML = `
+        <div class="pred-class" style="color:${predColor}">${data.predicted_class}</div>
+        <div style="font-size:.82rem;color:var(--text-secondary)">Predicted Species</div>
+        <div class="pred-probas">
+          ${Object.entries(data.probabilities).map(([cls, p]) => `
+            <span class="proba-pill">
+              <span class="class-badge ${cls}" style="padding:2px 8px;font-size:.7rem">${cls}</span>
+              ${(p * 100).toFixed(1)}%
+            </span>
+          `).join('')}
+        </div>
+      `;
+      $res.classList.remove('hidden');
+    } else {
+      alert(data.message);
+    }
+  } catch (err) {
+    alert('Prediction error: ' + err.message);
+  }
+}
+
+/* Auto-run on page load */
+window.addEventListener('DOMContentLoaded', () => runPipeline());
+</script>
+
+</body>
+</html>
