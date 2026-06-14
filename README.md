@@ -161,9 +161,12 @@ POST /api/predict
 
 ---
 
-## 📝 License
+## Screenshots
+<img width="1919" height="953" alt="image" src="https://github.com/user-attachments/assets/0813b673-b011-4592-949d-b3b16ae7bf55" />
+<img width="1919" height="900" alt="image" src="https://github.com/user-attachments/assets/dca5b5e7-4f80-4e11-a32e-424b26fc7892" />
+ <img width="1916" height="593" alt="image" src="https://github.com/user-attachments/assets/0f887ff0-ee2c-41c5-a8d4-ff7976dc1863" />
 
-This project is open-source and available under the [MIT License](LICENSE).
+
 
 ---
 
